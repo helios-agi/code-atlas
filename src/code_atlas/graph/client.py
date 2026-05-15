@@ -2190,8 +2190,7 @@ class GraphClient:
             await self.execute_write(stmt)
         except Exception as exc:
             msg = str(exc).lower()
-            # Memgraph raises errors for duplicate constraints/indices and missing drops
-            if "already exists" in msg or "doesn't exist" in msg or "not found" in msg:
+            if "already exists" in msg or "doesn't exist" in msg or "not found" in msg or "violates it" in msg:
                 logger.debug("DDL skipped (idempotent): {}", stmt.rstrip(";"))
             else:
                 raise
