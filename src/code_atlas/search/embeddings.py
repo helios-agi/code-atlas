@@ -50,7 +50,13 @@ class EmbedClient:
         self._query_cache_size = settings.query_cache_size
 
         # Compute the litellm model string based on provider
-        if settings.provider == "tei":
+        if settings.provider == "mage":
+            # MAGE in-graph embeddings — runs inside Memgraph, no external service
+            self._model = settings.model
+            self._api_base = None
+            self._api_key = None
+            self._use_mage = True
+        elif settings.provider == "tei":
             # Self-hosted TEI endpoint — prefix with openai/ for litellm compat
             model = settings.model
             if not model.startswith("openai/"):
@@ -58,16 +64,19 @@ class EmbedClient:
             self._model = model
             self._api_base = settings.base_url
             self._api_key = "unused"  # TEI ignores key, but OpenAI SDK requires one
+            self._use_mage = False
         elif settings.provider == "ollama":
             # Local Ollama — use base_url but let litellm handle routing
             self._model = settings.model
             self._api_base = settings.base_url
             self._api_key = None
+            self._use_mage = False
         else:
             # Cloud provider via litellm (openai/, gemini/, voyage/, cohere/, etc.)
             self._model = settings.model
             self._api_base = None
             self._api_key = None
+            self._use_mage = False
 
         # Infer max input tokens from litellm's model registry
         self._max_input_tokens = self._resolve_max_input_tokens()
@@ -153,6 +162,10 @@ class EmbedClient:
         if not texts:
             return []
 
+        # MAGE path: embed via Memgraph's in-graph CALL embeddings.text()
+        if getattr(self, '_use_mage', False):
+            return await self._embed_batch_mage(texts)
+
         texts = self._truncate_texts(texts)
 
         with _tracer.start_as_current_span(
@@ -186,6 +199,41 @@ class EmbedClient:
             for _, vecs in sorted(results):
                 all_vectors.extend(vecs)
             return all_vectors
+
+    async def _embed_batch_mage(self, texts: list[str]) -> list[list[float]]:
+        """Embed texts via Memgraph MAGE embeddings.text() procedure.
+
+        Runs CALL embeddings.text($texts, {model_name: $model}) inside Memgraph.
+        Batches by self._batch_size to avoid overloading the MAGE module.
+        """
+        from code_atlas.graph.client import get_graph_client
+
+        client = get_graph_client()
+        all_vectors: list[list[float]] = []
+
+        for i in range(0, len(texts), self._batch_size):
+            chunk = texts[i : i + self._batch_size]
+            try:
+                records = await client.execute_read(
+                    "CALL embeddings.text($texts, {model_name: $model}) YIELD embeddings RETURN embeddings",
+                    {"texts": chunk, "model": self._settings.model},
+                )
+                if records and len(records) > 0:
+                    embeddings = records[0].get("embeddings", [])
+                    if isinstance(embeddings, list) and len(embeddings) == len(chunk):
+                        all_vectors.extend(embeddings)
+                    else:
+                        raise EmbeddingError(f"MAGE returned {len(embeddings)} vectors for {len(chunk)} texts")
+                else:
+                    raise EmbeddingError("MAGE embeddings.text() returned no results")
+            except EmbeddingError:
+                raise
+            except Exception as exc:
+                msg = f"MAGE embedding failed for batch [{i}:{i + len(chunk)}]: {exc}"
+                logger.error(msg)
+                raise EmbeddingError(msg) from exc
+
+        return all_vectors
 
     async def embed_one(self, text: str) -> list[float]:
         """Embed a single text with LRU caching for repeated queries."""

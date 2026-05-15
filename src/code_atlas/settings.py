@@ -173,6 +173,7 @@ _PROVIDER_DEFAULTS: dict[str, dict[str, int]] = {
     "tei": {"batch_size": 32, "max_concurrency": 4},
     "ollama": {"batch_size": 32, "max_concurrency": 2},
     "litellm": {"batch_size": 128, "max_concurrency": 8},
+    "mage": {"batch_size": 64, "max_concurrency": 1},
 }
 
 
@@ -182,7 +183,7 @@ class EmbeddingSettings(BaseSettings):
     enabled: bool = Field(
         default=True, description="Enable embedding pipeline and vector search. False for lightweight mode."
     )
-    provider: str = Field(default="tei", description="Embedding provider: 'tei', 'litellm', or 'ollama'.")
+    provider: str = Field(default="tei", description="Embedding provider: 'tei', 'litellm', 'ollama', or 'mage'.")
     model: str = Field(default="nomic-ai/nomic-embed-code", description="Embedding model name.")
     base_url: str = Field(default="http://localhost:8080", description="OpenAI-compatible embedding endpoint URL.")
     dimension: int | None = Field(default=None, description="Embedding vector dimension. Auto-detected when None.")

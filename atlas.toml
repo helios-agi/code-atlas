@@ -1,58 +1,50 @@
-# Code Atlas configuration
-# See: https://github.com/SerPeter/code-atlas
+# Code Atlas configuration — Helios integration
+# Shares Memgraph with Helios broker (bolt://localhost:7687)
+# Embeddings via MAGE (in-graph, no external service needed)
 
 [scope]
-# Restrict indexing to these directory paths (leave empty for everything)
 paths = []
-# Override defaults entirely (uncomment to customize):
-# include = ["*.py", "*.pyi"]
-# exclude = [".git/", "node_modules/"]
-# Extend defaults (recommended):
-extend_include = []
-extend_exclude = []
+extend_include = ["*.ts", "*.tsx", "*.js", "*.jsx", "*.py", "*.go", "*.rs", "*.java", "*.kt"]
+extend_exclude = ["node_modules/", ".git/", "dist/", "build/", "__pycache__/", ".next/", "coverage/", ".cache/"]
 
 [libraries]
-# Fully index these libraries (parse source, embed, full graph)
 full_index = []
-# Index at type-stub level only (public API signatures)
 stub_index = []
 
 [monorepo]
-# Auto-detect sub-projects by project markers (pyproject.toml, Cargo.toml, etc.)
 auto_detect = true
-# Always include these paths when scoping queries (shared libs)
 always_include = []
 
 [embeddings]
-# Provider: "tei", "litellm", "ollama"
-provider = "tei"
-model = "nomic-ai/nomic-embed-code"
-base_url = "http://localhost:8080"
+# MAGE in-graph embeddings — runs inside Memgraph via:
+#   CALL embeddings.text($texts, {model_name: 'all-mpnet-base-v2'}) YIELD embeddings
+# No external embedding service needed. Helios already has this loaded.
+provider = "mage"
+model = "all-mpnet-base-v2"
 dimension = 768
 
 [memgraph]
+# Same Memgraph as Helios — shared graph (bolt://localhost:7687)
 host = "localhost"
 port = 7687
 
 [redis]
+# Valkey/Redis for event streaming pipeline
 host = "localhost"
 port = 6379
-db = 0
+db = 1
 stream_prefix = "atlas"
 
 [search]
 default_token_budget = 8000
-# Exclude test files from search results by default
 test_filter = true
 stub_filter = true
 generated_filter = true
-test_patterns = ["test_*", "*_test.py", "tests/", "__tests__/"]
+test_patterns = ["test_*", "*_test.py", "tests/", "__tests__/", "*.test.*", "*.spec.*"]
 generated_patterns = ["*_pb2.py", "*_pb2_grpc.py", "*.generated.*"]
-# Max hop depth for caller/callee expansion
-max_caller_depth = 1
+max_caller_depth = 2
 
 [detectors]
-# Enabled pattern detectors
 enabled = [
     "decorator_routing",
     "event_handlers",
